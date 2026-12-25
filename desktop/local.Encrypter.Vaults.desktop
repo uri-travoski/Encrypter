@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Encrypter
+Comment=Create and unlock encrypted folders
+Exec=encrypter-gui
+Icon=local.Encrypter.Vaults
+StartupWMClass=local.Encrypter.Vaults
+StartupNotify=true
+Terminal=false
+Categories=Utility;

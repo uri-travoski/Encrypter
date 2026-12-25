@@ -1,0 +1,19 @@
+[package]
+name = "vault"
+version = "0.2.0"
+edition = "2021"
+
+[dependencies]
+aes-gcm = "0.10"
+argon2 = { version = "0.5", features = ["zeroize"] }
+getrandom = "0.4"
+hkdf = "0.12"
+rpassword = "7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+zeroize = "1"
+
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }

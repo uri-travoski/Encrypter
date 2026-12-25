@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+bin_dir=$(dirname "$(readlink -f "$0")")
+exec /usr/bin/python3 "$bin_dir/../lib/encrypter/encrypter.py" "$@"

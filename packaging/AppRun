@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+app_dir=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+if [ "${1:-}" = "--snapshot-cli" ]; then
+    shift
+    exec "$app_dir/usr/bin/encrypter" "$@"
+fi
+exec "$app_dir/usr/bin/encrypter-gui" "$@"

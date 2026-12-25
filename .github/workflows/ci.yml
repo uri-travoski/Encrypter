@@ -1,0 +1,269 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Rust and Python checks
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read the application version
+        id: version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("local/Cargo.toml", "rb"))["package"]["version"])')
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Expected tag v$version for this application version." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install Python and QR verification dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y librsvg2-bin python3-venv rclone
+          python3 -m venv "$RUNNER_TEMP/encrypter-venv"
+          "$RUNNER_TEMP/encrypter-venv/bin/python" -m pip install argon2-cffi cryptography Pillow zxing-cpp
+          echo "$RUNNER_TEMP/encrypter-venv/bin" >> "$GITHUB_PATH"
+      - name: Test the recovery service
+        run: |
+          cargo test --locked
+          cargo test --locked --test scan -- --ignored
+      - name: Test the vault CLI and desktop Python sources
+        run: |
+          cargo test --locked --manifest-path local/Cargo.toml
+          cargo build --locked --release --manifest-path local/Cargo.toml
+          python3 -m compileall -q desktop
+          for check in roundtrip damage headers; do
+            python3 "checks/$check.py" "$PWD/local/target/release/vault"
+          done
+          python3 checks/cloud_backup.py
+
+  linux:
+    name: Linux desktop (${{ matrix.arch }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            appimagetool_sha256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+            runtime_sha256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            appimagetool_sha256: f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
+            runtime_sha256: 00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Linux packagers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y appstream cpio desktop-file-utils file librsvg2-bin rpm squashfs-tools
+          rustup target add "$ARCH-unknown-linux-musl"
+      - name: Fetch pinned AppImage tools
+        env:
+          APPIMAGETOOL_SHA256: ${{ matrix.appimagetool_sha256 }}
+          RUNTIME_SHA256: ${{ matrix.runtime_sha256 }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$ARCH.AppImage" \
+            --output appimagetool.AppImage
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$ARCH" \
+            --output appimage-runtime
+          printf '%s  %s\n' "$APPIMAGETOOL_SHA256" appimagetool.AppImage "$RUNTIME_SHA256" appimage-runtime | sha256sum --check
+          chmod +x appimagetool.AppImage
+          ./appimagetool.AppImage --appimage-extract > /dev/null
+          printf '%s\n' \
+            "APPIMAGETOOL=$RUNNER_TEMP/squashfs-root/AppRun" \
+            "APPIMAGE_RUNTIME_FILE=$RUNNER_TEMP/appimage-runtime" >> "$GITHUB_ENV"
+      - name: Build and smoke-test Linux packages
+        run: |
+          for format in deb rpm appimage; do
+            bash packaging/build-linux.sh "$format" "$ARCH" "$PWD/dist"
+          done
+          for artifact in dist/*.deb dist/*.rpm dist/*.AppImage; do
+            bash packaging/smoke-linux.sh "$artifact"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-linux-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+          if-no-files-found: error
+
+  windows:
+    name: Windows CLI (${{ matrix.arch }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-2025
+          - arch: aarch64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      RUST_TARGET: ${{ matrix.arch }}-pc-windows-msvc
+      APP_VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and zip the MSVC executable
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup target add $env:RUST_TARGET
+          cargo test --locked --manifest-path local/Cargo.toml --target $env:RUST_TARGET
+          cargo build --locked --release --manifest-path local/Cargo.toml --target $env:RUST_TARGET
+          New-Item -ItemType Directory -Path dist
+          Compress-Archive -LiteralPath "local/target/$env:RUST_TARGET/release/vault.exe" -DestinationPath "dist/vault-$env:APP_VERSION-$env:RUST_TARGET.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-windows-${{ matrix.arch }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  android:
+    name: Android CLI (${{ matrix.arch }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    runs-on: ubuntu-24.04
+    env:
+      ANDROID_NDK_VERSION: "27.1.12297006"
+      ANDROID_API: "26"
+      RUST_TARGET: ${{ matrix.arch }}-linux-android
+      APP_VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and archive the NDK executable
+        run: |
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          if [[ ! -d "$ndk" ]]; then
+            sdkmanager --sdk_root="$ANDROID_HOME" "ndk;$ANDROID_NDK_VERSION"
+          fi
+          toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          linker_variable="CARGO_TARGET_${RUST_TARGET^^}_LINKER"
+          export "${linker_variable//-/_}=$toolchain/$RUST_TARGET$ANDROID_API-clang"
+          rustup target add "$RUST_TARGET"
+          cargo build --locked --release --manifest-path local/Cargo.toml --target "$RUST_TARGET"
+          binary_directory="local/target/$RUST_TARGET/release"
+          "$toolchain/llvm-readelf" --file-header "$binary_directory/vault"
+          mkdir dist
+          tar -czf "dist/vault-$APP_VERSION-$RUST_TARGET.tar.gz" -C "$binary_directory" vault
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-android-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  assemble:
+    name: Bundle release files and checksums
+    needs: [test, linux, windows, android]
+    runs-on: ubuntu-24.04
+    env:
+      APP_VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: build-*
+          merge-multiple: true
+          path: dist
+      - name: Verify the complete package set and generate checksums
+        working-directory: dist
+        run: |
+          assets=(
+            "encrypter_${APP_VERSION}_amd64.deb"
+            "encrypter_${APP_VERSION}_arm64.deb"
+          )
+          for arch in x86_64 aarch64; do
+            assets+=(
+              "encrypter-$APP_VERSION-1.$arch.rpm"
+              "Encrypter-$APP_VERSION-$arch.AppImage"
+              "vault-$APP_VERSION-$arch-pc-windows-msvc.zip"
+              "vault-$APP_VERSION-$arch-linux-android.tar.gz"
+            )
+          done
+          sha256sum -- "${assets[@]}" | LC_ALL=C sort -k 2 > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: dist
+          if-no-files-found: error
+
+  release:
+    name: Publish the tagged GitHub release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: assemble
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: encrypter-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: dist
+      - name: Publish verified assets to the private repository
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ "$(gh repo view "$GH_REPO" --json isPrivate --jq '.isPrivate')" != true ]]; then
+            echo "Release publishing requires a private repository." >&2
+            exit 1
+          fi
+          sha256sum --check SHA256SUMS
+          mapfile -t assets < <(cut -d ' ' -f 3- SHA256SUMS)
+          assets+=(SHA256SUMS)
+
+          if release=$(gh release view "$GITHUB_REF_NAME" --json isDraft,assets); then
+            if [[ "$(jq --raw-output '.isDraft' <<< "$release")" == false ]]; then
+              diff -u <(printf '%s\n' "${assets[@]}" | LC_ALL=C sort) \
+                <(jq --raw-output '.assets[].name' <<< "$release" | LC_ALL=C sort)
+              echo "The release already has the complete set of assets."
+              exit 0
+            fi
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+            gh release edit "$GITHUB_REF_NAME" --draft=false
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --generate-notes
+          fi
