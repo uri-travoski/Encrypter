@@ -406,7 +406,7 @@ class Encrypter(Gtk.Application):
                 self.status.set_text("There are no verified backups in this remote.")
                 return
             snapshot = self.cloud_choice("Choose a cloud backup", "_Continue",
-                                         [(name, f"Backup {name[:12]}") for name in snapshots])
+                                         [(name, f"{when} · {name[:12]}") for name, when in snapshots])
             if not snapshot:
                 return
             chooser = Gtk.FileChooserNative.new("Name the new restored vault folder", self.window,

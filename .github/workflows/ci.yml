@@ -145,8 +145,12 @@ jobs:
           rustup target add $env:RUST_TARGET
           cargo test --locked --manifest-path local/Cargo.toml --target $env:RUST_TARGET
           cargo build --locked --release --manifest-path local/Cargo.toml --target $env:RUST_TARGET
+          $binary = "local/target/$env:RUST_TARGET/release/vault.exe"
+          if ((& $binary --version) -ne "encrypter $env:APP_VERSION") {
+            throw "The compiled CLI reported an unexpected version."
+          }
           New-Item -ItemType Directory -Path dist
-          Compress-Archive -LiteralPath "local/target/$env:RUST_TARGET/release/vault.exe" -DestinationPath "dist/vault-$env:APP_VERSION-$env:RUST_TARGET.zip"
+          Compress-Archive -LiteralPath $binary -DestinationPath "dist/vault-$env:APP_VERSION-$env:RUST_TARGET.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: build-windows-${{ matrix.arch }}

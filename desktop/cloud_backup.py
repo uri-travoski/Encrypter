@@ -25,6 +25,22 @@ BUFFER_SIZE = 1024 * 1024
 MTIME_FIELD = 0x6E65
 
 
+class _HashingOutput:
+    """Give ZIP a streaming destination and hash every archive byte it writes."""
+
+    def __init__(self, output):
+        self.output = output
+        self.digest = hashlib.sha256()
+
+    def write(self, data):
+        written = self.output.write(data)
+        self.digest.update(memoryview(data)[:written])
+        return written
+
+    def flush(self):
+        self.output.flush()
+
+
 def _entry_kind(parts, is_directory):
     if len(parts) == 1:
         return parts[0] == ("ciphertext" if is_directory else "vault.json")
@@ -57,7 +73,8 @@ def _require_space(directory, required):
 def _archive_entry(archive, name, info, is_directory):
     item = ZipInfo(name + "/" if is_directory else name)
     item.external_attr = (stat.S_IFDIR | 0o700 if is_directory else stat.S_IFREG | 0o600) << 16
-    item.extra = struct.pack("<HHq", MTIME_FIELD, 8, info.st_mtime_ns)
+    seconds, nanoseconds = divmod(info.st_mtime_ns, 1_000_000_000)
+    item.extra = struct.pack("<HHqI", MTIME_FIELD, 12, seconds, nanoseconds)
     if is_directory:
         item.external_attr |= 0x10
         archive.writestr(item, b"")
@@ -126,9 +143,10 @@ def _scan_vault(path, archive=None, *, hash_files=True):
 
 
 def _restore_mtime(path, item):
-    if len(item.extra) >= 12:
-        field, length, mtime = struct.unpack_from("<HHq", item.extra)
-        if field == MTIME_FIELD and length == 8:
+    if len(item.extra) >= 16:
+        field, length, seconds, nanoseconds = struct.unpack_from("<HHqI", item.extra)
+        if field == MTIME_FIELD and length == 12:
+            mtime = seconds * 1_000_000_000 + nanoseconds
             os.utime(path, ns=(mtime, mtime))
 
 
@@ -235,12 +253,15 @@ class CloudBackup:
 
     def list_snapshots(self, remote):
         root = self._remote_path(remote)
-        output = self._run("lsf", "--files-only", root, missing_ok=True,
-                           message="Could not list backups. Check the connection and rclone remote access.")
-        names = set(output.splitlines())
-        return sorted(name.removesuffix(".verified") for name in names
-                      if name.endswith(".verified") and SNAPSHOT.fullmatch(name.removesuffix(".verified"))
-                      and f"{name.removesuffix('.verified')}.zip" in names)
+        output = self._run("lsf", "--files-only", "--format", "pt", "--separator", "|", root,
+                           missing_ok=True, message="Could not list backups. Check the connection and rclone remote access.")
+        files = dict(line.split("|", 1) for line in output.splitlines() if "|" in line)
+        snapshots = []
+        for name, timestamp in files.items():
+            snapshot = name.removesuffix(".verified")
+            if snapshot != name and SNAPSHOT.fullmatch(snapshot) and f"{snapshot}.zip" in files:
+                snapshots.append((snapshot, timestamp))
+        return sorted(snapshots, key=lambda entry: entry[1], reverse=True)
 
     def backup(self, remote, vault):
         root = self._remote_path(remote)
@@ -260,10 +281,11 @@ class CloudBackup:
 
     def _backup(self, root, vault, stage):
         archive_path = stage / "snapshot.zip"
-        with ZipFile(archive_path, "x") as archive:
-            inventory = _scan_vault(vault.path, archive)
-        with archive_path.open("rb") as archive:
-            digest = _copy_and_hash(archive)
+        with archive_path.open("xb") as archive_file:
+            output = _HashingOutput(archive_file)
+            with ZipFile(output, "w") as archive:
+                inventory = _scan_vault(vault.path, archive)
+            digest = output.digest.hexdigest()
         snapshot = f"{secrets.token_hex(16)}-{digest}"
         remote_file = f"{root}/{snapshot}.zip"
         self._run("copyto", "--immutable", archive_path, remote_file,
@@ -279,7 +301,7 @@ class CloudBackup:
         return snapshot
 
     def restore(self, remote, snapshot, target):
-        if not SNAPSHOT.fullmatch(snapshot) or snapshot not in self.list_snapshots(remote):
+        if not SNAPSHOT.fullmatch(snapshot) or snapshot not in dict(self.list_snapshots(remote)):
             raise VaultError("Choose a verified backup from this remote.")
         root = self._remote_path(remote)
         target = Path(os.path.abspath(target))

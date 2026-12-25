@@ -74,7 +74,7 @@ class CloudBackupTests(unittest.TestCase):
         first = self.cloud.backup("test-local", self.vault)
         second = self.cloud.backup("test-local", self.vault)
         self.assertNotEqual(first, second)
-        self.assertEqual(self.cloud.list_snapshots("test-local"), sorted((first, second)))
+        self.assertEqual(set(dict(self.cloud.list_snapshots("test-local"))), {first, second})
         target = self.base / "restored"
         restored = self.cloud.restore("test-local", first, target)
         self.assertEqual(restored.id, self.vault.id)
