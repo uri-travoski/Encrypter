@@ -151,6 +151,10 @@ jobs:
           }
           New-Item -ItemType Directory -Path dist
           Compress-Archive -LiteralPath $binary -DestinationPath "dist/vault-$env:APP_VERSION-$env:RUST_TARGET.zip"
+      - name: Build the Windows desktop package
+        shell: pwsh
+        run: |
+          ./windows/build-package.ps1 -VaultExe "local/target/$env:RUST_TARGET/release/vault.exe" -Architecture '${{ matrix.arch }}' -OutputDirectory dist
       - uses: actions/upload-artifact@v4
         with:
           name: build-windows-${{ matrix.arch }}
@@ -168,6 +172,7 @@ jobs:
     env:
       ANDROID_NDK_VERSION: "27.1.12297006"
       ANDROID_API: "26"
+      RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
       RUST_TARGET: ${{ matrix.arch }}-linux-android
       APP_VERSION: ${{ needs.test.outputs.version }}
     steps:
@@ -195,9 +200,54 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
+  apk:
+    name: Android universal test APK
+    needs: [test, android]
+    runs-on: ubuntu-24.04
+    env:
+      ANDROID_PLATFORM: "36"
+      ANDROID_BUILD_TOOLS: "36.0.0"
+      APP_VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: build-android-*
+          merge-multiple: true
+          path: android-cli
+      - name: Install the Android API 36 SDK
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-$ANDROID_PLATFORM/android.jar" || ! -x "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --install \
+              "platforms;android-$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS"
+          fi
+      - name: Build and verify the universal test APK
+        run: |
+          for arch in aarch64 x86_64; do
+            mkdir -p "$RUNNER_TEMP/android-cli/$arch"
+            tar -xzf "android-cli/vault-$APP_VERSION-$arch-linux-android.tar.gz" -C "$RUNNER_TEMP/android-cli/$arch"
+          done
+          mkdir -p dist
+          apk="$PWD/dist/Encrypter-$APP_VERSION-android-universal-test.apk"
+          bash android/build-apk.sh "$RUNNER_TEMP/android-cli/aarch64/vault" "$RUNNER_TEMP/android-cli/x86_64/vault" "$apk"
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          "$tools/apksigner" verify "$apk"
+          badging=$("$tools/aapt2" dump badging "$apk")
+          grep -Fq "versionName='$APP_VERSION'" <<< "$badging"
+          grep -Fxq "targetSdkVersion:'$ANDROID_PLATFORM'" <<< "$badging"
+          unzip -p "$apk" lib/arm64-v8a/libvault.so | cmp -- - "$RUNNER_TEMP/android-cli/aarch64/vault"
+          unzip -p "$apk" lib/x86_64/libvault.so | cmp -- - "$RUNNER_TEMP/android-cli/x86_64/vault"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-apk-android-universal
+          path: dist/*.apk
+          if-no-files-found: error
+
   assemble:
     name: Bundle release files and checksums
-    needs: [test, linux, windows, android]
+    needs: [test, linux, windows, android, apk]
     runs-on: ubuntu-24.04
     env:
       APP_VERSION: ${{ needs.test.outputs.version }}
@@ -211,6 +261,7 @@ jobs:
         working-directory: dist
         run: |
           assets=(
+            "Encrypter-$APP_VERSION-android-universal-test.apk"
             "encrypter_${APP_VERSION}_amd64.deb"
             "encrypter_${APP_VERSION}_arm64.deb"
           )
@@ -218,6 +269,7 @@ jobs:
             assets+=(
               "encrypter-$APP_VERSION-1.$arch.rpm"
               "Encrypter-$APP_VERSION-$arch.AppImage"
+              "Encrypter-$APP_VERSION-windows-$arch.zip"
               "vault-$APP_VERSION-$arch-pc-windows-msvc.zip"
               "vault-$APP_VERSION-$arch-linux-android.tar.gz"
             )

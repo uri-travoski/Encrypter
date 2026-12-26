@@ -18,7 +18,7 @@ File contents and names are encrypted. Directory structure, sizes and timestamps
 
 ## Packages and compatibility
 
-The Linux desktop packages target x86-64 and ARM64. Windows and Android builds currently provide the Rust snapshot command line only. The earlier snapshots use a separate storage format. Choose **Snapshot restore** to restore those files. The Rust recovery service prototype in the repository root is separate from desktop keyring recovery.
+The Linux desktop packages target x86-64 and ARM64. Windows and Android support the Rust snapshot format through separate graphical clients and console builds. Windows packages have a per-user installer and Start Menu shortcut. The universal Android APK uses a test signature that can change across builds. The mounted drive and device recovery workflow is Linux-only. The earlier snapshots use a separate storage format. Choose **Snapshot restore** to restore those files. The Rust recovery service prototype in the repository root is separate from desktop keyring recovery.
 
 ## Snapshot commands
 
