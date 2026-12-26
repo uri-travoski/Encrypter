@@ -249,14 +249,14 @@ public final class SnapshotActivity extends Activity {
         if (button == null) {
             return;
         }
+        button.setTag(selection);
         button.setText(selection == null ? label : label + " · Selected");
         if (selection != null) {
             WORKER.execute(() -> {
                 try {
                     String selected = storage.documentName(selection);
                     runOnUiThread(() -> {
-                        if (button.isAttachedToWindow() && (selection.equals(source)
-                                || selection.equals(destination) || selection.equals(kit))) {
+                        if (button.isAttachedToWindow() && selection.equals(button.getTag())) {
                             button.setText(label + " · " + selected);
                         }
                     });

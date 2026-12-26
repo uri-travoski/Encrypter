@@ -10,6 +10,12 @@ foreach ($path in @($installDir, $startMenu)) {
         throw "The installation path is redirected. $path"
     }
 }
+foreach ($name in @('Encrypter.exe', 'vault.exe', 'Uninstall.cmd', 'Uninstall.ps1')) {
+    $file = Join-Path $installDir $name
+    if (Test-Path -LiteralPath $file -PathType Leaf) {
+        Remove-Item -LiteralPath $file -Force
+    }
+}
 $shell = New-Object -ComObject WScript.Shell
 $shortcuts = @{ 'Encrypter.lnk' = 'Encrypter.exe'; 'Uninstall Encrypter.lnk' = 'Uninstall.cmd' }
 foreach ($name in $shortcuts.Keys) {
@@ -19,12 +25,6 @@ foreach ($name in $shortcuts.Keys) {
         if ($shortcut.TargetPath -eq (Join-Path $installDir $shortcuts[$name])) {
             Remove-Item -LiteralPath $location
         }
-    }
-}
-foreach ($name in @('Encrypter.exe', 'vault.exe', 'Uninstall.cmd', 'Uninstall.ps1')) {
-    $file = Join-Path $installDir $name
-    if (Test-Path -LiteralPath $file -PathType Leaf) {
-        Remove-Item -LiteralPath $file -Force
     }
 }
 foreach ($directory in @($startMenu, $installDir)) {

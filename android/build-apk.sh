@@ -9,7 +9,7 @@ fi
 app="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 arm64="$(realpath -- "$1")"
 x86="$(realpath -- "$2")"
-output="$(realpath -m -- "$3")"
+output="$(realpath -ms -- "$3")"
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
 tools="$sdk/build-tools/36.0.0"
 platform="$sdk/platforms/android-36/android.jar"

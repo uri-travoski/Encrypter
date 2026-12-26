@@ -12,14 +12,13 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // Framework Process creates an autoflushing stdin writer using this
+        // encoding. A BOM-free UTF-16 setting emits nothing before raw writes
+        // and avoids changing the Windows console code page.
+        Console.InputEncoding = new UnicodeEncoding(false, false);
         if (args.Length == 1 && args[0] == "--self-test")
         {
-            try
-            {
-                Result check = SnapshotCli.Run(new[] { "--version" }, null);
-                string version = typeof(Program).Assembly.GetName().Version.ToString(3);
-                return check.Code == 0 && check.Output.Trim() == "encrypter " + version ? 0 : 1;
-            }
+            try { return TestSnapshotCli() ? 0 : 1; }
             catch (Exception) { return 1; }
         }
 
@@ -28,6 +27,42 @@ internal static class Program
         Application.Run(new SnapshotWindow());
         return 0;
     }
+
+    private static bool TestSnapshotCli()
+    {
+        string version = typeof(Program).Assembly.GetName().Version.ToString(3);
+        Result check = SnapshotCli.Run(new[] { "--version" }, null);
+        if (check.Code != 0 || check.Output.Trim() != "encrypter " + version)
+            return false;
+
+        string root = Path.Combine(Path.GetTempPath(), "Encrypter check " + Guid.NewGuid().ToString("N"));
+        string source = Path.Combine(root, "original folder");
+        Directory.CreateDirectory(source);
+        try
+        {
+            const string password = "test p\u00e4ssword \u03a9";
+            const string filename = "t\u00e9st data.txt";
+            const string contents = "Encrypter test fixture.";
+            File.WriteAllText(Path.Combine(source, filename), contents);
+            string vault = Path.Combine(root, "encrypted snapshot");
+            string kit = Path.Combine(root, "offline kit");
+            string restored = Path.Combine(root, "restored folder");
+            string recovered = Path.Combine(root, "recovered folder");
+            return SnapshotCli.Run(new[] { "create", source, vault, kit }, password).Code == 0
+                && SnapshotCli.Run(new[] { "verify", vault }, password).Code == 0
+                && SnapshotCli.Run(new[] { "verify", vault }, "incorrect").Code != 0
+                && SnapshotCli.Run(new[] { "restore", vault, restored }, password).Code == 0
+                && SnapshotCli.Run(new[] { "recover", vault, recovered, kit }, null).Code == 0
+                && File.ReadAllText(Path.Combine(restored, filename)) == contents
+                && File.ReadAllText(Path.Combine(recovered, filename)) == contents
+                && File.ReadAllText(Path.Combine(source, filename)) == contents;
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
 }
 
 internal sealed class Result
@@ -70,9 +105,13 @@ internal static class SnapshotCli
                 {
                     if (password != null)
                     {
-                        byte[] line = Encoding.UTF8.GetBytes(password + "\n");
-                        try { input.Write(line, 0, line.Length); }
-                        finally { Array.Clear(line, 0, line.Length); }
+                        byte[] bytes = Encoding.UTF8.GetBytes(password);
+                        try
+                        {
+                            input.Write(bytes, 0, bytes.Length);
+                            input.WriteByte(10);
+                        }
+                        finally { Array.Clear(bytes, 0, bytes.Length); }
                     }
                 }
             }

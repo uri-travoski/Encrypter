@@ -6,6 +6,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
+import android.webkit.MimeTypeMap;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -21,6 +22,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -163,8 +166,10 @@ final class SnapshotStorage {
         if (depth > 128 || !visited.add(DocumentsContract.getDocumentId(folder))) {
             throw new IOException("The source has too many nested folders or a folder loop.");
         }
+        DocumentInfo initial = info(folder);
         Files.createDirectory(output.toPath());
-        for (DocumentInfo item : children(folder)) {
+        List<DocumentInfo> selected = children(folder);
+        for (DocumentInfo item : selected) {
             if (!validName(item.name) || item.id == null || (item.flags & Document.FLAG_VIRTUAL_DOCUMENT) != 0) {
                 throw new IOException("The selected folder contains an unsupported name or virtual file.");
             }
@@ -184,10 +189,29 @@ final class SnapshotStorage {
                     }
                 }
                 DocumentInfo current = info(child);
-                if (item.modified > 0 && (current.modified != item.modified || !target.setLastModified(item.modified))) {
+                if (!Objects.equals(current.name, item.name) || current.size != item.size || current.modified != item.modified) {
                     throw new IOException("A source file changed while it was being read. Close other editors and retry.");
                 }
+                if (item.modified > 0) {
+                    Files.setLastModifiedTime(target.toPath(), java.nio.file.attribute.FileTime.fromMillis(item.modified));
+                }
             }
+        }
+        List<DocumentInfo> current = children(folder);
+        Set<String> entries = new HashSet<>();
+        for (DocumentInfo item : selected) {
+            entries.add(item.id + "\u0000" + item.name + "\u0000" + item.mime);
+        }
+        for (DocumentInfo item : current) {
+            if (!entries.remove(item.id + "\u0000" + item.name + "\u0000" + item.mime)) {
+                throw new IOException("The selected folder changed while it was being read. Close other editors and retry.");
+            }
+        }
+        if (!entries.isEmpty()) {
+            throw new IOException("The selected folder changed while it was being read. Close other editors and retry.");
+        }
+        if (initial.modified > 0) {
+            Files.setLastModifiedTime(output.toPath(), java.nio.file.attribute.FileTime.fromMillis(initial.modified));
         }
     }
 
@@ -228,13 +252,14 @@ final class SnapshotStorage {
         return created;
     }
 
-    private void removeCreated(Uri uri) {
-        if (uri != null) {
-            try {
-                DocumentsContract.deleteDocument(resolver, uri);
-            } catch (IOException | RuntimeException ignored) {
-                // Some providers cannot remove a partial export.
-            }
+    private boolean removeCreated(Uri uri) {
+        if (uri == null) {
+            return true;
+        }
+        try {
+            return DocumentsContract.deleteDocument(resolver, uri);
+        } catch (IOException | RuntimeException failure) {
+            return false;
         }
     }
 
@@ -257,6 +282,13 @@ final class SnapshotStorage {
         }
     }
 
+    private static String mimeFor(String name) {
+        int dot = name.lastIndexOf('.');
+        String extension = dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+        String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+        return mime == null ? "application/octet-stream" : mime;
+    }
+
     private void exportTree(File local, Uri root) throws Exception {
         File[] entries = local.listFiles();
         if (entries == null) {
@@ -266,7 +298,7 @@ final class SnapshotStorage {
             if (Files.isDirectory(child.toPath(), LinkOption.NOFOLLOW_LINKS)) {
                 exportTree(child, create(root, Document.MIME_TYPE_DIR, child.getName()));
             } else if (Files.isRegularFile(child.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-                exportFile(child, create(root, "application/octet-stream", child.getName()));
+                exportFile(child, create(root, mimeFor(child.getName()), child.getName()));
             } else {
                 throw new IOException("The staged folder contains an unsupported item.");
             }
@@ -383,8 +415,11 @@ final class SnapshotStorage {
                 exportFile(kit, exportedKit);
             }
         } catch (Exception failure) {
-            removeCreated(exportedOutput);
-            removeCreated(exportedKit);
+            boolean outputRemoved = removeCreated(exportedOutput);
+            boolean kitRemoved = removeCreated(exportedKit);
+            if (!outputRemoved || !kitRemoved) {
+                throw new IOException("Android could not complete the export or remove the new partial files. Check the destinations before retrying.", failure);
+            }
             throw failure;
         } finally {
             clean(workspace);
