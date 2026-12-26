@@ -178,7 +178,7 @@ jobs:
         run: |
           ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           if [[ ! -d "$ndk" ]]; then
-            sdkmanager --sdk_root="$ANDROID_HOME" "ndk;$ANDROID_NDK_VERSION"
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --install "ndk;$ANDROID_NDK_VERSION"
           fi
           toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
           linker_variable="CARGO_TARGET_${RUST_TARGET^^}_LINKER"
