@@ -56,6 +56,7 @@ jobs:
             python3 "checks/$check.py" "$PWD/local/target/release/vault"
           done
           python3 checks/cloud_backup.py
+          python3 -m unittest discover -s desktop -p test_release_updates.py
 
   linux:
     name: Linux desktop (${{ matrix.arch }})

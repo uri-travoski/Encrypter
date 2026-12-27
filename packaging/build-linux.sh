@@ -55,7 +55,7 @@ cargo build --locked --release --target "$target" --manifest-path "$repo/local/C
     --target-dir "$repo/local/target"
 install -Dm755 "$repo/local/target/$target/release/vault" "$stage/usr/bin/encrypter"
 install -Dm755 "$repo/packaging/encrypter-gui" "$stage/usr/bin/encrypter-gui"
-for name in encrypter.py legacy_restore.py vault_backend.py cloud_backup.py "$icon.svg"; do
+for name in encrypter.py legacy_restore.py vault_backend.py cloud_backup.py release_updates.py "$icon.svg"; do
     install -Dm644 "$repo/desktop/$name" "$app/$name"
 done
 install -Dm644 "$repo/desktop/$icon.desktop" "$stage/usr/share/applications/$icon.desktop"

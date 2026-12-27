@@ -56,11 +56,13 @@ using System.Reflection;
 [assembly: AssemblyFileVersion("$version.0")]
 "@ | Set-Content -LiteralPath $assembly -Encoding ASCII
     $source = Join-Path $PSScriptRoot 'Encrypter.cs'
+    $updates = Join-Path $PSScriptRoot 'ReleaseUpdates.cs'
     $icon = Join-Path $PSScriptRoot 'Encrypter.ico'
     $flags = @(
         '/nologo', '/target:winexe', '/platform:anycpu', '/optimize+', '/warnaserror+',
         '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll',
-        "/out:$app", "/win32icon:$icon", $source, $assembly
+        '/reference:System.Runtime.Serialization.dll', '/reference:System.Xml.dll',
+        "/out:$app", "/win32icon:$icon", $source, $updates, $assembly
     )
     & $Compiler @flags
     if ($LASTEXITCODE -ne 0) { throw 'The Encrypter GUI failed to compile.' }

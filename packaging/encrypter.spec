@@ -34,6 +34,7 @@ cp -a "%{encrypter_stage}/usr" "%{buildroot}/usr"
 /usr/lib/encrypter/legacy_restore.py
 /usr/lib/encrypter/vault_backend.py
 /usr/lib/encrypter/cloud_backup.py
+/usr/lib/encrypter/release_updates.py
 /usr/lib/encrypter/local.Encrypter.Vaults.svg
 %{_datadir}/applications/local.Encrypter.Vaults.desktop
 %{_datadir}/icons/hicolor/scalable/apps/local.Encrypter.Vaults.svg

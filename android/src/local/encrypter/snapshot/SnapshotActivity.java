@@ -74,6 +74,7 @@ public final class SnapshotActivity extends Activity {
     private EditText confirmation;
     private boolean working;
     private SnapshotStorage storage;
+    private ReleaseUpdates releaseUpdates;
 
     @Override
     public void onCreate(Bundle state) {
@@ -82,6 +83,7 @@ public final class SnapshotActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         storage = new SnapshotStorage(this);
+        releaseUpdates = new ReleaseUpdates(this);
         if (STARTED.compareAndSet(false, true)) {
             WORKER.execute(storage::cleanStaging);
         }
@@ -126,10 +128,24 @@ public final class SnapshotActivity extends Activity {
         status = paragraph(page, "", 16, INK);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         status.setTextIsSelectable(true);
+        button(page, "Check for updates…", releaseUpdates::manual);
         renderForm();
         if (state != null && name != null) {
             name.setText(state.getString("name", ""));
         }
+        releaseUpdates.startup();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        releaseUpdates.setForeground(true);
+    }
+
+    @Override
+    protected void onPause() {
+        releaseUpdates.setForeground(false);
+        super.onPause();
     }
 
     private int dp(int value) {

@@ -76,7 +76,7 @@ apps="$tree/usr/lib/encrypter"
 desktop="$tree/usr/share/applications/$icon.desktop"
 test -x "$cli"
 test -x "$gui"
-for name in encrypter.py legacy_restore.py vault_backend.py cloud_backup.py "$icon.svg"; do
+for name in encrypter.py legacy_restore.py vault_backend.py cloud_backup.py release_updates.py "$icon.svg"; do
     test -f "$apps/$name"
 done
 test -f "$tree/usr/share/icons/hicolor/scalable/apps/$icon.svg"

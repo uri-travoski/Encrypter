@@ -297,7 +297,7 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "recovery-id"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "base32",
  "getrandom",

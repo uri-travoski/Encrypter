@@ -2,7 +2,8 @@
 
 Choose the ZIP for your Windows architecture, extract it, then double-click
 **Install.cmd**. Open **Encrypter** from the Start menu. Installation is
-per-user. Close Encrypter before updating or uninstalling.
+per-user. The installer checks that the ZIP matches your Windows architecture.
+Close Encrypter before updating or uninstalling.
 
 Use **Create** to make an encrypted snapshot and a separate recovery kit.
 **Verify** checks the encrypted snapshot, **Restore** opens it with your
@@ -12,6 +13,19 @@ credential.
 
 Use **Uninstall Encrypter** in the Start menu to remove the app. Snapshots,
 source files, and kits remain in place.
+
+## Updates
+
+Encrypter checks GitHub in the background when it starts. A successful check
+suppresses startup checks for the next 24 hours. Use **Check for updates...**
+to check again at any time. If the release repository is private, the app can
+use an already signed-in GitHub CLI from a standard Windows install location
+or your PATH. GitHub CLI needs access to the repository and its releases. When an automatic check
+fails, the manual check can offer to open GitHub, where you can sign in.
+
+Encrypter asks before opening a release page in your browser. Download and
+install the matching Windows package yourself. The app does not download or
+install updates.
 
 ## Build
 

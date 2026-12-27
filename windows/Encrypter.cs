@@ -18,7 +18,7 @@ internal static class Program
         Console.InputEncoding = new UnicodeEncoding(false, false);
         if (args.Length == 1 && args[0] == "--self-test")
         {
-            try { return TestSnapshotCli() ? 0 : 1; }
+            try { return ReleaseUpdates.SelfTest() && TestSnapshotCli() ? 0 : 1; }
             catch (Exception) { return 1; }
         }
 
@@ -230,7 +230,9 @@ internal sealed class SnapshotWindow : Form
     private readonly TabControl pages = new TabControl { Dock = DockStyle.Fill };
     private readonly Label status = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ProgressBar progress = new ProgressBar { Style = ProgressBarStyle.Marquee, Width = 120 };
+    private readonly Button updateCheck = new Button { Text = "Check for updates...", AutoSize = true, Anchor = AnchorStyles.Right };
     private bool running;
+    private Version pendingUpdate;
 
     internal SnapshotWindow()
     {
@@ -246,11 +248,16 @@ internal sealed class SnapshotWindow : Form
         body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         body.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
-        body.Controls.Add(new Label
+        var heading = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true };
+        heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        heading.Controls.Add(new Label
         {
             Text = "Encrypted snapshots", AutoSize = true,
             Font = new Font(Font.FontFamily, 18, FontStyle.Bold), Margin = new Padding(3, 0, 3, 12)
         }, 0, 0);
+        heading.Controls.Add(updateCheck, 1, 0);
+        body.Controls.Add(heading, 0, 0);
         body.Controls.Add(pages, 0, 1);
         var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -278,6 +285,8 @@ internal sealed class SnapshotWindow : Form
             new PathField("New output folder", PathType.NewDirectory, "Recovered"),
             new PathField("Recovery kit file", PathType.File));
 
+        updateCheck.Click += async delegate { await CheckForUpdates(true); };
+        Shown += async delegate { await CheckForUpdates(false); };
         FormClosing += delegate(object sender, FormClosingEventArgs args)
         {
             if (running)
@@ -286,6 +295,78 @@ internal sealed class SnapshotWindow : Form
                 status.Text = "Wait for the current operation before closing.";
             }
         };
+    }
+
+    private async Task CheckForUpdates(bool manual)
+    {
+        if (!updateCheck.Enabled)
+            return;
+        updateCheck.Enabled = false;
+        updateCheck.Text = "Checking for updates...";
+        Version latest = null;
+        bool checkedRecently = false;
+        try
+        {
+            latest = await Task.Run(() =>
+            {
+                if (!manual && ReleaseUpdates.CheckedRecently())
+                {
+                    checkedRecently = true;
+                    return null;
+                }
+                return ReleaseUpdates.Check();
+            });
+        }
+        catch (Exception)
+        {
+            // Update checks do not prevent offline snapshot operations.
+        }
+        if (IsDisposed || Disposing)
+            return;
+        updateCheck.Enabled = true;
+        updateCheck.Text = "Check for updates...";
+        if (checkedRecently)
+            return;
+
+        Version installed = typeof(Program).Assembly.GetName().Version;
+        if (ReleaseUpdates.IsNewer(latest, installed))
+        {
+            if (running)
+                pendingUpdate = latest;
+            else
+                OfferUpdate(latest);
+        }
+        else if (manual && latest == null)
+        {
+            OpenReleasePage("Encrypter could not check releases automatically. If the repository is private, sign in to GitHub with an account that has access. Open the releases page?",
+                ReleaseUpdates.ReleasesPage);
+        }
+        else if (manual)
+        {
+            MessageBox.Show(this, "No newer release was found.", "Encrypter updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+    }
+
+    private void OfferUpdate(Version latest)
+    {
+        OpenReleasePage("Encrypter " + latest.ToString(3) + " is available. Open the GitHub release page to review and download it?",
+            ReleaseUpdates.LatestReleasePage);
+    }
+
+    private void OpenReleasePage(string message, string url)
+    {
+        DialogResult answer = MessageBox.Show(this, message, "Encrypter updates",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
+        if (answer != DialogResult.Yes)
+            return;
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            status.Text = "Encrypter could not open your web browser.";
+        }
     }
 
     private void AddPage(string tab, string description, string action, bool needsPassword, params PathField[] paths)
@@ -406,6 +487,12 @@ internal sealed class SnapshotWindow : Form
             running = false;
             progress.Visible = false;
             pages.Enabled = true;
+            if (pendingUpdate != null)
+            {
+                Version latest = pendingUpdate;
+                pendingUpdate = null;
+                OfferUpdate(latest);
+            }
         }
     }
 }

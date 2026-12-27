@@ -58,3 +58,15 @@ Framework writes directly to providers and does not offer a transactional
 publish operation. An interruption or a provider that cannot delete partial
 exports can leave a new incomplete folder or kit in the chosen destination.
 The provider also manages the modification timestamps of exported files.
+
+## Check for updates
+
+On launch, Encrypter checks GitHub for the latest stable release after 24 hours
+have passed since its last successful check. **Check for updates…** runs a check
+on demand. For a private repository, use a fine-grained personal access token
+limited to Encrypter with **Contents: Read-only**. Select **Remember this token
+on this device** to save it after a successful check. Android Keystore
+protects the key used to encrypt the saved token. Automatic checks use the
+saved token, and **Forget saved token** removes it. You can also open GitHub
+in your browser and sign in there. The app opens the fixed release page when
+you choose **Open GitHub**.

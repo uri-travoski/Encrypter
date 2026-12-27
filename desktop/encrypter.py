@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
 import sys
-from threading import Event
+from threading import Event, Thread
 import time
 
 import gi
@@ -16,6 +16,7 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk
 
 from cloud_backup import CloudBackup
+import release_updates
 from vault_backend import VaultBackend, VaultError, begin_enrollment, _atomic_write, _private_directory, _read
 
 
@@ -30,6 +31,8 @@ class Encrypter(Gtk.Application):
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="encrypter")
         state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
         self.registry = state / "encrypter" / "vaults.json"
+        self.update_state = self.registry.with_name("last-update-check")
+        self.update_busy = False
         self.vaults = {}
         self.mounts = {}
         self.running = False
@@ -99,11 +102,122 @@ class Encrypter(Gtk.Application):
         self.cancel_transfer.connect("clicked", self.cancel_current_transfer)
         footer.pack_start(self.progress, False, False, 0)
         footer.pack_start(self.cancel_transfer, False, False, 0)
+        self.update_button = Gtk.MenuButton(label="Updates")
+        menu = Gtk.Menu()
+        check = Gtk.MenuItem(label="Check for updates")
+        check.connect("activate", lambda *_: self.check_updates(manual=True))
+        menu.append(check)
+        settings = Gtk.MenuItem(label="GitHub update token…")
+        settings.connect("activate", lambda *_: self.configure_update_token())
+        menu.append(settings)
+        menu.show_all()
+        self.update_button.set_popup(menu)
+        footer.pack_end(self.update_button, False, False, 0)
         outer.pack_end(footer, False, False, 0)
         self.install_css()
         self.window.show_all()
         self.refresh()
         self.run_task("Loading vaults…", self.load_registry, self.show_registry)
+        self.check_updates()
+
+    def update_task(self, work, done):
+        self.update_busy = True
+        self.update_button.set_label("Checking for updates…")
+        self.update_button.set_sensitive(False)
+
+        def worker():
+            try:
+                result = work()
+            except Exception:
+                GLib.idle_add(finished, False, None)
+            else:
+                GLib.idle_add(finished, True, result)
+
+        def finished(success, result):
+            self.update_busy = False
+            if not self.get_active_window() or self.closing:
+                return
+            self.update_button.set_label("Updates")
+            self.update_button.set_sensitive(True)
+            done(success, result)
+
+        Thread(target=worker, name="encrypter-updates", daemon=True).start()
+
+    def check_updates(self, manual=False):
+        if self.update_busy:
+            return
+        self.update_task(lambda: release_updates.check_for_update(self.update_state, manual),
+                         lambda success, tag: self.show_update_result(success, tag, manual))
+
+    def show_update_result(self, success, tag, manual):
+        if tag:
+            dialog, content = self.dialog(f"Encrypter {tag[1:]} is available", "_Open download page")
+            self.hint(content, "Open GitHub Releases to download the update for your Linux package.")
+            dialog.show_all()
+            try:
+                accepted = dialog.run() == Gtk.ResponseType.OK
+            finally:
+                dialog.destroy()
+            if accepted:
+                self.open_releases(release_updates.release_url(tag))
+        elif manual:
+            if success:
+                self.status.set_text(f"Encrypter {release_updates.APP_VERSION} is up to date.")
+            else:
+                self.show_update_access()
+
+    def show_update_access(self):
+        dialog, content = self.dialog("GitHub release access", "_Open GitHub Releases")
+        dialog.add_button("Update _token…", Gtk.ResponseType.APPLY)
+        self.hint(content, "This release repository is private. Sign in to GitHub in your browser to see "
+                           "releases. Automatic checks can use GitHub CLI sign-in or a saved read-only token.")
+        dialog.show_all()
+        try:
+            response = dialog.run()
+        finally:
+            dialog.destroy()
+        if response == Gtk.ResponseType.OK:
+            self.open_releases(release_updates.RELEASES_URL)
+        elif response == Gtk.ResponseType.APPLY:
+            self.configure_update_token()
+
+    def configure_update_token(self):
+        dialog, content = self.dialog("GitHub release token", "_Save token")
+        dialog.add_button("_Remove saved token", Gtk.ResponseType.APPLY)
+        self.hint(content, f"Use a fine-grained token scoped to {release_updates.REPOSITORY} with read-only "
+                           "Contents access. Encrypter saves it in the desktop keyring.")
+        entry = self.entry(content, "Fine-grained GitHub token", True)
+        error = Gtk.Label(xalign=0, wrap=True)
+        content.pack_start(error, False, False, 0)
+        dialog.show_all()
+        try:
+            while True:
+                response = dialog.run()
+                if response == Gtk.ResponseType.APPLY:
+                    work = release_updates.clear_token
+                    message = "Saved update token removed."
+                    break
+                if response != Gtk.ResponseType.OK:
+                    return
+                token = entry.get_text().strip()
+                if not release_updates.valid_token(token):
+                    error.set_text("Enter a fine-grained GitHub token beginning with github_pat_.")
+                    continue
+                work = lambda: release_updates.store_token(token)
+                message = "Update token saved to the desktop keyring."
+                break
+        finally:
+            entry.set_text("")
+            dialog.destroy()
+        self.update_task(work, lambda success, _: self.status.set_text(
+            message if success else "Encrypter could not update the desktop keyring."
+        ))
+
+    def open_releases(self, url):
+        try:
+            Gtk.show_uri_on_window(self.window, url, Gdk.CURRENT_TIME)
+        except GLib.Error:
+            self.status.set_text("The GitHub Releases page could not be opened.")
 
     def install_css(self):
         provider = Gtk.CssProvider()

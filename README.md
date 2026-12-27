@@ -1,4 +1,4 @@
-# Encrypter 0.2.0
+# Encrypter 1.0.0
 
 Encrypter opens an encrypted folder as a local virtual drive on Linux. The desktop app uses GTK 3, FUSE and gocryptfs. Each write to the drive is encrypted immediately. Locking unmounts the drive. Only use test copies until the app has had an independent review.
 
@@ -64,7 +64,7 @@ Test secrets in the code are public fixtures. Use a separate authenticator profi
 
 ## Additional tests and builds
 
-Run `python3 checks/damage.py local/target/release/vault` for corruption and salvage tests. The independent envelope test `python3 checks/headers.py local/target/release/vault` needs Python cryptography and argon2-cffi. Cross builds use checks/build-unix.sh (Linux x86-64 host, ARM64 GCC and Android NDK) and checks/build-windows.sh (LLVM dlltool and Zig 0.14.1, set ZIG to its absolute executable path). The Windows targets are Rust gnullvm. Android binaries are command-line executables targeting API 26+, with no APK or user interface. These unsigned builds have only been exercised on Linux x86-64.
+Run `python3 checks/damage.py local/target/release/vault` for corruption and salvage tests. The independent envelope test `python3 checks/headers.py local/target/release/vault` needs Python cryptography and argon2-cffi. The legacy cross-build scripts in `checks/` build the snapshot CLI for Linux, Windows and Android. For guided builds of the snapshot GUIs, see the [Windows installer](windows/README.md) and [Android test APK](android/README.md). The writable mounted vault and rclone backup UI are part of the [Linux desktop app](packaging/README.md). See the [verification report](TESTING.md) for the platforms and operations tested.
 
 ## Google Drive and OneDrive backups
 
@@ -72,4 +72,10 @@ Connect an account through `rclone config` on the Linux desktop and select a Dri
 
 ## Release builds
 
-GitHub Actions tests the Rust packages and assembles Linux desktop packages plus console archives for Windows and Android. Tagged builds publish to the private repository after all required assets pass checks. Compare downloads with SHA256SUMS. The AppImage expects desktop libraries and gocryptfs on the host.
+GitHub Actions tests the Rust packages and builds Linux desktop DEB, RPM and AppImage packages, Windows snapshot GUI installer ZIPs, Windows and Android snapshot CLI archives, and a universal Android snapshot test APK. Linux and Windows packages target x86-64 and ARM64. Tagged builds publish to the private repository after all required assets pass checks. Compare downloads with `SHA256SUMS`. The AppImage uses the host desktop libraries and gocryptfs. The Android APK uses a test signing key.
+
+## Updates
+
+Encrypter checks GitHub Releases at startup when a day has passed since the last successful check. Use **Updates** for a manual check. Confirming a newer stable version opens the GitHub download page. Choose the package for your operating system and processor there.
+
+This repository is private. Sign in to GitHub in the browser with an account that has access. For automatic checks, Linux and Windows can use an authenticated GitHub CLI. Linux also supports a fine-grained token through **Updates → GitHub update token**. Limit the token to this repository with read-only Contents permission. Android offers a token field in its update dialog. Keep GitHub credentials separate from your vault password and authenticator key.
