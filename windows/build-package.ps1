@@ -78,8 +78,7 @@ using System.Reflection;
     if ($env:PROCESSOR_ARCHITEW6432) { $hostArchitecture = $env:PROCESSOR_ARCHITEW6432 }
     if (($hostArchitecture -eq 'AMD64' -and $Architecture -eq 'x86_64') -or
         ($hostArchitecture -eq 'ARM64' -and $Architecture -eq 'aarch64')) {
-        $check = Start-Process -FilePath $app -ArgumentList '--self-test' -Wait -PassThru
-        if ($check.ExitCode -ne 0) { throw 'The GUI could not run the bundled snapshot CLI.' }
+        & (Join-Path $PSScriptRoot 'smoke-install.ps1') -PackageDirectory $work
     }
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem

@@ -1,8 +1,12 @@
+param(
+    [string]$ProgramsDirectory = [Environment]::GetFolderPath('Programs')
+)
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs\Encrypter'
-$startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Encrypter'
+$startMenu = Join-Path $ProgramsDirectory 'Encrypter'
 $files = @('Encrypter.exe', 'vault.exe', 'Uninstall.cmd', 'Uninstall.ps1')
 foreach ($name in $files) {
     if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf)) {

@@ -32,8 +32,9 @@ install updates.
 On Windows with .NET Framework, supply a matching Rust snapshot CLI from the
 release build. The script uses the Windows .NET Framework C# compiler, reads
 the package version from the snapshot crate manifest, and validates the ZIP.
-On a matching Windows host it also runs the WinForms executable's self-test
-against the bundled CLI.
+On a matching Windows host it tests installation with isolated per-user
+directories, checks Start Menu collision handling and runs a snapshot round
+trip through the installed executable.
 
     powershell -NoProfile -File windows\build-package.ps1 -VaultExe path\to\vault.exe -Architecture x86_64 -OutputDirectory dist
 
