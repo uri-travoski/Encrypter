@@ -1,4 +1,4 @@
-# Encrypter 1.0.0
+# Encrypter 1.1.0
 
 Encrypter opens an encrypted folder as a local virtual drive on Linux. The desktop app uses GTK 3, FUSE and gocryptfs. Each write to the drive is encrypted immediately. Locking unmounts the drive. Only use test copies until the app has had an independent review.
 

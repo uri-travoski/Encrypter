@@ -19,7 +19,7 @@ class ReleaseUpdatesTests(unittest.TestCase):
         self.assertEqual(updates.newer_release(body("v2.0.0", html_url="https://wrong.invalid/")), "v2.0.0")
         self.assertEqual(updates.release_url("v2.0.0"),
                          "https://github.com/uri-travoski/Encrypter/releases/tag/v2.0.0")
-        for tag in ("v1.0.0", "v0.99.99", "1.3.0", "v01.3.0", "v1.3.0-beta", "v1.3.0?x", None):
+        for tag in ("v1.1.0", "v1.0.0", "v0.99.99", "1.3.0", "v01.3.0", "v1.3.0-beta", "v1.3.0?x", None):
             with self.subTest(tag=tag):
                 self.assertIsNone(updates.newer_release(body(tag)))
         self.assertIsNone(updates.newer_release(body(draft=True)))
