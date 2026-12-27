@@ -8,7 +8,17 @@ Encrypter opens an encrypted folder as a local virtual drive on Linux. The deskt
 2. Scan the QR code or copy the manual key into a time-based authenticator. Confirm the current six-digit code. Keep the key private. A clipboard manager can retain it even after the app clears its own selection.
 3. Choose **Unlock** and **Reveal in Files**. Copy files or folders into the drive. Copies outside the drive stay where they are. Close files and click **Lock** when finished.
 4. For large files, **Import file** streams data into the vault root and checks the decrypted copy against the source digest before publishing. **Verify imported files** compares against the saved size and SHA-256 checksum. This covers files with intact import records, and reports later edits, moves or deletions. Direct file-manager copies have no import records.
-5. If a vault is in a locally synchronized folder, use a single writer. Finish syncing all encrypted files before unlocking elsewhere. Keep independent backups of the entire vault including vault.json and the ciphertext directory.
+
+## Using an externally synced folder on Linux
+
+Use an external sync client that keeps a complete local copy of the encrypted vault on each device. This workflow applies to the Linux mounted vault. Windows and Android open the separate Rust snapshot format.
+
+1. Put the entire encrypted vault folder in the synced location. Include `vault.json`, the full `ciphertext/` tree, and every file within it. Sync this encrypted folder only. Keep the unlocked plaintext mount and any plaintext working copies outside synced locations.
+2. With the vault locked, wait for the sync client to finish downloading every file. Use its offline option if it otherwise leaves placeholders. Open the local folder with **Open vault** on the second Linux device. Use the vault password there.
+3. Pause sync before unlocking for edits. Use one writer at a time and keep the vault locked on other devices. Close files and click **Lock** before resuming sync. Wait for the encrypted upload and the next device’s full download to finish before unlocking there.
+4. Keep the vault locked if files are missing, sync is incomplete, or the client reports conflicts. Check that the encrypted tree is complete before trying again. Keep a separate backup you can restore if sync propagates a deletion or conflict.
+
+Use a single sync provider for each live vault tree, including across devices. Test the provider and local filesystem with disposable data first. Encrypted names are case-sensitive, and the sync client can reject or alter long names and deep paths. Keep the entire tree, including the files gocryptfs uses to represent long names.
 
 ## Security boundaries
 
@@ -18,7 +28,7 @@ File contents and names are encrypted. Directory structure, sizes and timestamps
 
 ## Packages and compatibility
 
-The Linux desktop packages target x86-64 and ARM64. Windows and Android support the Rust snapshot format through separate graphical clients and console builds. Windows packages have a per-user installer and Start Menu shortcut. The universal Android APK uses a test signature that can change across builds. The mounted drive and device recovery workflow is Linux-only. The earlier snapshots use a separate storage format. Choose **Snapshot restore** to restore those files. The Rust recovery service prototype in the repository root is separate from desktop keyring recovery.
+The Linux desktop packages target x86-64 and ARM64. Windows and Android support the Rust snapshot format through separate graphical clients and console builds. Windows packages have a per-user installer and Start Menu shortcut. The universal Android APK uses a test signature that can change across builds. The mounted drive and device recovery workflow is Linux-only. The earlier snapshots use a separate storage format. On Linux, go to **Backups & Restore → Local → Open snapshot tools** to verify or restore a Rust snapshot. The Rust recovery service prototype in the repository root is separate from desktop keyring recovery.
 
 ## Snapshot commands
 
@@ -68,7 +78,7 @@ Run `python3 checks/damage.py local/target/release/vault` for corruption and sal
 
 ## Google Drive and OneDrive backups
 
-Connect an account through `rclone config` on the Linux desktop and select a Drive or OneDrive remote. Lock the vault, choose **Back up to cloud** and select the remote. Use **Cloud restore** to retrieve a completed backup into a new folder. These are on-demand copies. Each backup uploads the entire encrypted vault and reads it back to verify the transfer. Allow room for another copy in the local cache and two copies during restore. The provider can delete or replace remote objects. Retain independent backups.
+Connect an account through `rclone config` on the Linux desktop and select a Drive or OneDrive remote. Lock the vault and go to **Backups & Restore → Cloud**. Choose the vault, select **Back up selected vault…**, then select the remote. Use **Restore backup…** on the same page to retrieve a completed backup into a new folder. These on-demand copies are separate from external folder sync. Each backup uploads the entire encrypted vault and reads it back to verify the transfer. Allow room for another copy in the local cache and two copies during restore. The provider can delete or replace remote objects. Retain independent backups.
 
 ## Release builds
 
@@ -76,6 +86,6 @@ GitHub Actions tests the Rust packages and builds Linux desktop DEB, RPM and App
 
 ## Updates
 
-Encrypter checks GitHub Releases at startup when a day has passed since the last successful check. Use **Updates** for a manual check. Confirming a newer stable version opens the GitHub download page. Choose the package for your operating system and processor there.
+Encrypter checks GitHub Releases at startup when a day has passed since the last successful check. On Linux, use **Settings → Check for updates** for a manual check. Windows and Android have a **Check for updates** button. Confirming a newer stable version opens the GitHub download page. Choose the package for your operating system and processor there.
 
-This repository is private. Sign in to GitHub in the browser with an account that has access. For automatic checks, Linux and Windows can use an authenticated GitHub CLI. Linux also supports a fine-grained token through **Updates → GitHub update token**. Limit the token to this repository with read-only Contents permission. Android offers a token field in its update dialog. Keep GitHub credentials separate from your vault password and authenticator key.
+This repository is private. Sign in to GitHub in the browser with an account that has access. For automatic checks, Linux and Windows can use an authenticated GitHub CLI. Linux also supports a fine-grained token through **Settings → GitHub update token…**. Limit the token to this repository with read-only Contents permission. Android offers a token field in its update dialog. Keep GitHub credentials separate from your vault password and authenticator key.
