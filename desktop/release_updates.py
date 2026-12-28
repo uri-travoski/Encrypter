@@ -12,7 +12,7 @@ import time
 from vault_backend import VaultError, _atomic_write, _private_directory, _read
 
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 REPOSITORY = "uri-travoski/Encrypter"
 RELEASES_URL = f"https://github.com/{REPOSITORY}/releases"
 RELEASE_API = f"/repos/{REPOSITORY}/releases/latest"

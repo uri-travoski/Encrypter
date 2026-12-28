@@ -214,10 +214,10 @@ internal static class ReleaseUpdates
 
     internal static bool SelfTest()
     {
-        var installed = new Version(1, 1, 0, 0);
+        var installed = new Version(1, 1, 1, 0);
         const string stable = "{\"tag_name\":\"v1.10.0\",\"draft\":false,\"prerelease\":false}";
         return IsNewer(ReadRelease(stable), installed)
-            && !IsNewer(ReadRelease(stable.Replace("1.10.0", "1.1.0")), installed)
+            && !IsNewer(ReadRelease(stable.Replace("1.10.0", "1.1.1")), installed)
             && !IsNewer(ReadRelease(stable.Replace("1.10.0", "0.99.9")), installed)
             && ReadRelease(stable.Replace("1.10.0", "1.02.1")) == null
             && ReadRelease(stable.Replace("1.10.0", "1.0.1-rc.1")) == null

@@ -5,7 +5,8 @@ Choose the ZIP for your Windows architecture, extract it, then double-click
 per-user. The installer checks that the ZIP matches your Windows architecture.
 Close Encrypter before updating or uninstalling.
 
-Use **Create** to make an encrypted snapshot and a separate recovery kit.
+Use **Vaults → New Vault** to make an encrypted snapshot and a separate recovery kit.
+Use **Open Vault** to select a snapshot folder for this session.
 **Verify** checks the encrypted snapshot, **Restore** opens it with your
 password, and **Recover** opens it with the kit. Creation leaves the source
 folder in place. Keep the kit separately from the snapshot and treat it as a
@@ -17,7 +18,7 @@ source files, and kits remain in place.
 ## Updates
 
 Encrypter checks GitHub in the background when it starts. A successful check
-suppresses startup checks for the next 24 hours. Use **Check for updates...**
+suppresses startup checks for the next 24 hours. Use **Settings → Check for updates**
 to check again at any time. If the release repository is private, the app can
 use an already signed-in GitHub CLI from a standard Windows install location
 or your PATH. GitHub CLI needs access to the repository and its releases. When an automatic check

@@ -227,46 +227,272 @@ internal sealed class PathField
 
 internal sealed class SnapshotWindow : Form
 {
-    private readonly TabControl pages = new TabControl { Dock = DockStyle.Fill };
+    private readonly TabControl pages = new TabControl();
     private readonly Label status = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ProgressBar progress = new ProgressBar { Style = ProgressBarStyle.Marquee, Width = 120 };
-    private readonly Button updateCheck = new Button { Text = "Check for updates...", AutoSize = true, Anchor = AnchorStyles.Right };
+    private readonly Button updateCheck = ActionButton("Check for updates", 190);
     private bool running;
     private Version pendingUpdate;
+
+    private readonly Panel header = new Panel { Dock = DockStyle.Top, Height = 60, BackColor = Color.White };
+    private readonly Panel workspace = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+    private readonly Panel sidebar = new Panel { Dock = DockStyle.Left, Width = 250, BackColor = Color.White };
+    private readonly Panel card = new Panel { BackColor = Color.White };
+    private readonly TextBox search = new TextBox { AccessibleName = "Search vaults", BorderStyle = BorderStyle.None };
+    private readonly ListBox vaults = new ListBox { BorderStyle = BorderStyle.None, HorizontalScrollbar = true };
+    private readonly List<string> folders = new List<string>();
+    private readonly List<TextBox> snapshotInputs = new List<TextBox>();
+    private readonly List<TextBox> secrets = new List<TextBox>();
+    private readonly Button[] navigation = new Button[3];
+    private readonly Button toggle = ActionButton("\u2630", 40);
+    private bool? sidebarVisible;
+    private int currentPage;
+
+    private static Button ActionButton(string title, int width)
+    {
+        var button = new Button {
+            Text = title, Width = width, Height = 38, FlatStyle = FlatStyle.Flat,
+            BackColor = Color.White, UseMnemonic = false, Cursor = Cursors.Hand
+        };
+        button.FlatAppearance.BorderColor = Color.FromArgb(217, 226, 236);
+        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(237, 243, 249);
+        return button;
+    }
+
+    private Label Caption(string text, int size, bool bold, bool centered)
+    {
+        return new Label {
+            Text = text, UseMnemonic = false, AutoEllipsis = true,
+            Font = new Font(Font.FontFamily, size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel),
+            TextAlign = centered ? ContentAlignment.MiddleCenter : ContentAlignment.MiddleLeft,
+            ForeColor = bold ? Color.FromArgb(21, 36, 58) : Color.FromArgb(82, 100, 119)
+        };
+    }
+
+    private static void Place(Control parent, Control child, int x, int y, int width, int height)
+    {
+        child.SetBounds(x, y, width, height);
+        parent.Controls.Add(child);
+    }
+
+    private void AddVaultActions(Control parent, int x, int y)
+    {
+        var create = ActionButton("+  New Vault", 110);
+        create.Click += delegate { ShowTools(0, null); };
+        var open = ActionButton("Open Vault", 110);
+        open.Click += delegate {
+            using (var picker = new FolderBrowserDialog { Description = "Open encrypted snapshot", ShowNewFolderButton = false })
+                if (picker.ShowDialog(this) == DialogResult.OK)
+                    SelectFolder(picker.SelectedPath);
+        };
+        Place(parent, create, x, y, 110, 38);
+        Place(parent, open, x + 116, y, 110, 38);
+    }
+
+    private void SelectFolder(string path)
+    {
+        if (!folders.Exists(item => String.Equals(item, path, StringComparison.OrdinalIgnoreCase)))
+            folders.Add(path);
+        search.Clear();
+        FilterFolders();
+        vaults.SelectedIndex = folders.FindIndex(item => String.Equals(item, path, StringComparison.OrdinalIgnoreCase));
+        Navigate(0);
+    }
+
+    private void FilterFolders()
+    {
+        vaults.Items.Clear();
+        foreach (string folder in folders)
+            if (folder.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)
+                vaults.Items.Add(folder);
+        if (vaults.Items.Count > 0)
+            vaults.SelectedIndex = 0;
+        else
+            Navigate(0);
+    }
+
+    private void LayoutWorkspace()
+    {
+        sidebar.Visible = currentPage == 0 && (sidebarVisible ?? ClientSize.Width >= 745);
+        card.Left = Math.Max(0, (workspace.ClientSize.Width - card.Width) / 2);
+        card.Top = Math.Max(0, (workspace.ClientSize.Height - card.Height) / 2);
+    }
+
+    private void ClearCard()
+    {
+        foreach (var secret in secrets)
+            secret.Clear();
+        card.Controls.Remove(pages);
+        card.Controls.Remove(updateCheck);
+        while (card.Controls.Count > 0)
+            card.Controls[0].Dispose();
+    }
+
+    private void Navigate(int index)
+    {
+        currentPage = index;
+        ClearCard();
+        toggle.Visible = index == 0;
+        for (int i = 0; i < navigation.Length; i++)
+        {
+            navigation[i].BackColor = i == index ? Color.White : navigation[i].Parent.BackColor;
+            navigation[i].ForeColor = i == index ? Color.FromArgb(20, 84, 174) : ForeColor;
+            navigation[i].FlatAppearance.BorderSize = i == index ? 1 : 0;
+        }
+        if (index == 0)
+            ShowVault();
+        else
+        {
+            card.Size = new Size(620, index == 1 ? 275 : 215);
+            Place(card, Caption(navigation[index].Text, 24, true, false), 28, 24, 560, 36);
+            if (index == 1)
+            {
+                Place(card, Caption("Local", 14, true, false), 28, 72, 120, 26);
+                Place(card, Caption("Local snapshots", 16, true, false), 28, 110, 560, 26);
+                Place(card, Caption("Verify or restore an existing Encrypter snapshot with its password or recovery kit.", 14, false, false), 28, 139, 560, 44);
+                var tools = ActionButton("Open snapshot tools", 180);
+                tools.Click += delegate { ShowTools(1, vaults.SelectedItem as string); };
+                Place(card, tools, 28, 195, 180, 38);
+            }
+            else
+            {
+                Place(card, Caption("Updates", 16, true, false), 28, 75, 560, 25);
+                Place(card, Caption("Encrypter " + typeof(Program).Assembly.GetName().Version.ToString(3), 14, false, false), 28, 103, 560, 25);
+                Place(card, updateCheck, 28, 147, 190, 38);
+            }
+        }
+        LayoutWorkspace();
+    }
+
+    private void ShowVault()
+    {
+        card.Size = new Size(504, 300);
+        var badge = new Panel { BackColor = Color.FromArgb(233, 242, 255) };
+        badge.Paint += delegate(object sender, PaintEventArgs e) {
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var pen = new Pen(Color.FromArgb(38, 100, 190), 3))
+                e.Graphics.DrawPolygon(pen, new[] { new Point(24,32), new Point(42,32), new Point(48,38),
+                    new Point(72,38), new Point(72,65), new Point(24,65) });
+        };
+        using (var circle = new System.Drawing.Drawing2D.GraphicsPath())
+        {
+            circle.AddEllipse(0, 0, 96, 96);
+            badge.Region = new Region(circle);
+        }
+        Place(card, badge, 204, 26, 96, 96);
+        string folder = vaults.SelectedItem as string;
+        if (folder == null)
+        {
+            bool filtered = search.Text.Trim().Length > 0;
+            Place(card, Caption(filtered ? "No matching vaults" : "Add your first vault", 30, true, true), 14, 135, 476, 42);
+            if (filtered)
+            {
+                var clear = ActionButton("Clear search", 130);
+                clear.Click += delegate { search.Clear(); };
+                Place(card, clear, 187, 210, 130, 38);
+                return;
+            }
+            Place(card, Caption("Create an encrypted snapshot or open an existing one.", 14, false, true), 12, 185, 480, 26);
+            AddVaultActions(card, 139, 228);
+            return;
+        }
+        Place(card, Caption(new DirectoryInfo(folder).Name, 30, true, true), 14, 135, 476, 42);
+        Place(card, Caption(folder, 14, false, true), 12, 185, 480, 26);
+        string[] actions = { "Verify", "Restore", "Recover" };
+        for (int i = 0; i < actions.Length; i++)
+        {
+            int operation = i + 1;
+            var action = ActionButton(actions[i], 110);
+            action.Click += delegate { ShowTools(operation, folder); };
+            Place(card, action, 79 + i * 118, 228, 110, 38);
+        }
+    }
+
+    private void ShowTools(int operation, string folder)
+    {
+        if (currentPage != 1)
+            Navigate(1);
+        ClearCard();
+        card.Size = new Size(650, 422);
+        Place(card, Caption("Local snapshots", 24, true, false), 24, 16, 400, 40);
+        var back = ActionButton("Back", 90);
+        back.Click += delegate { Navigate(1); };
+        Place(card, back, 534, 16, 90, 38);
+        foreach (var input in snapshotInputs)
+            input.Text = folder ?? "";
+        pages.SelectedIndex = operation;
+        Place(card, pages, 24, 72, 602, 328);
+        LayoutWorkspace();
+    }
 
     internal SnapshotWindow()
     {
         Text = "Encrypter";
-        ClientSize = new Size(680, 380);
-        MinimumSize = new Size(545, 395);
+        ClientSize = new Size(1120, 720);
+        MinimumSize = new Size(690, 575);
         StartPosition = FormStartPosition.CenterScreen;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        Font = SystemFonts.MessageBoxFont;
+        Font = new Font("Segoe UI", 10);
+        BackColor = Color.FromArgb(245, 247, 250);
+        ForeColor = Color.FromArgb(36, 50, 71);
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
 
-        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(16) };
-        body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
-        var heading = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true };
-        heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        heading.Controls.Add(new Label
-        {
-            Text = "Encrypted snapshots", AutoSize = true,
-            Font = new Font(Font.FontFamily, 18, FontStyle.Bold), Margin = new Padding(3, 0, 3, 12)
-        }, 0, 0);
-        heading.Controls.Add(updateCheck, 1, 0);
-        body.Controls.Add(heading, 0, 0);
-        body.Controls.Add(pages, 0, 1);
-        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        footer.Controls.Add(status, 0, 0);
-        footer.Controls.Add(progress, 1, 0);
+        var footer = new Panel { Dock = DockStyle.Bottom, Height = 38, BackColor = Color.White, Padding = new Padding(14, 8, 14, 8) };
+        progress.Dock = DockStyle.Right;
         progress.Visible = false;
-        body.Controls.Add(footer, 0, 2);
-        Controls.Add(body);
+        footer.Controls.Add(status);
+        footer.Controls.Add(progress);
+        Controls.Add(workspace);
+        Controls.Add(sidebar);
+        Controls.Add(header);
+        Controls.Add(footer);
+        workspace.Controls.Add(card);
+        card.SizeChanged += delegate {
+            using (var shape = new System.Drawing.Drawing2D.GraphicsPath())
+            {
+                shape.AddArc(0, 0, 38, 38, 180, 90);
+                shape.AddArc(card.Width - 38, 0, 38, 38, 270, 90);
+                shape.AddArc(card.Width - 38, card.Height - 38, 38, 38, 0, 90);
+                shape.AddArc(0, card.Height - 38, 38, 38, 90, 90);
+                shape.CloseFigure();
+                card.Region = new Region(shape);
+            }
+        };
+        toggle.AccessibleName = "Toggle vault sidebar";
+        toggle.Click += delegate { sidebarVisible = !sidebar.Visible; LayoutWorkspace(); };
+        Place(header, toggle, 14, 11, 40, 38);
+        Place(header, Caption("Encrypter", 15, true, false), 64, 10, 110, 40);
+        var nav = new Panel { BackColor = Color.FromArgb(238, 242, 247) };
+        Place(header, nav, (header.Width - 356) / 2, 8, 356, 44);
+        header.Resize += delegate { nav.Left = (header.Width - nav.Width) / 2; };
+        string[] titles = { "Vaults", "Backups & Restore", "Settings" };
+        int left = 3;
+        for (int i = 0; i < titles.Length; i++)
+        {
+            int index = i;
+            int width = i == 1 ? 166 : 92;
+            navigation[i] = ActionButton(titles[i], width);
+            navigation[i].Click += delegate { Navigate(index); };
+            Place(nav, navigation[i], left, 3, width, 38);
+            left += width;
+        }
+        Place(sidebar, Caption("Vaults", 16, true, false), 12, 15, 226, 26);
+        AddVaultActions(sidebar, 12, 52);
+        var searchBox = new Panel { BorderStyle = BorderStyle.FixedSingle };
+        Place(sidebar, searchBox, 12, 102, 226, 38);
+        Place(searchBox, search, 8, 9, 208, 22);
+        var placeholder = Caption("Search vaults", 14, false, false);
+        Place(searchBox, placeholder, 8, 5, 208, 26);
+        placeholder.BringToFront();
+        placeholder.Click += delegate { search.Focus(); };
+        search.Enter += delegate { placeholder.Hide(); };
+        search.Leave += delegate { placeholder.Visible = search.Text.Length == 0; };
+        search.TextChanged += delegate { FilterFolders(); };
+        Place(sidebar, vaults, 12, 155, 226, sidebar.Height - 170);
+        vaults.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
+        vaults.SelectedIndexChanged += delegate { Navigate(0); };
+        workspace.Resize += delegate { LayoutWorkspace(); };
+        pages.SelectedIndexChanged += delegate { foreach (var secret in secrets) secret.Clear(); };
+        Navigate(0);
 
         AddPage("Create", "Create an encrypted copy and save the recovery kit separately. The source stays in place.",
             "Create snapshot", true,
@@ -287,6 +513,7 @@ internal sealed class SnapshotWindow : Form
 
         updateCheck.Click += async delegate { await CheckForUpdates(true); };
         Shown += async delegate { await CheckForUpdates(false); };
+        FormClosed += delegate { pages.Dispose(); updateCheck.Dispose(); };
         FormClosing += delegate(object sender, FormClosingEventArgs args)
         {
             if (running)
@@ -324,7 +551,7 @@ internal sealed class SnapshotWindow : Form
         if (IsDisposed || Disposing)
             return;
         updateCheck.Enabled = true;
-        updateCheck.Text = "Check for updates...";
+        updateCheck.Text = "Check for updates";
         if (checkedRecently)
             return;
 
@@ -371,6 +598,8 @@ internal sealed class SnapshotWindow : Form
 
     private void AddPage(string tab, string description, string action, bool needsPassword, params PathField[] paths)
     {
+        if (tab != "Create")
+            snapshotInputs.Add(paths[0].Input);
         var page = new TabPage(tab) { AutoScroll = true };
         var fields = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(12) };
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -409,9 +638,11 @@ internal sealed class SnapshotWindow : Form
         pages.TabPages.Add(page);
     }
 
-    private static TextBox PasswordField(string name)
+    private TextBox PasswordField(string name)
     {
-        return new TextBox { UseSystemPasswordChar = true, Dock = DockStyle.Fill, AccessibleName = name };
+        var input = new TextBox { UseSystemPasswordChar = true, Dock = DockStyle.Fill, AccessibleName = name };
+        secrets.Add(input);
+        return input;
     }
 
     private static void AddRow(TableLayoutPanel fields, int row, string name, Control input, Control browse)
@@ -451,7 +682,8 @@ internal sealed class SnapshotWindow : Form
         if (confirmation != null)
             confirmation.Clear();
         running = true;
-        pages.Enabled = false;
+        workspace.Enabled = false;
+        header.Enabled = false;
         progress.Visible = true;
         status.Text = "Working...";
 
@@ -460,6 +692,7 @@ internal sealed class SnapshotWindow : Form
             Result result = await Task.Run(() => SnapshotCli.Run(args.ToArray(), secret));
             if (result.Code == 0)
             {
+                SelectFolder(args[operation == "create" ? 2 : 1]);
                 switch (operation)
                 {
                     case "create": status.Text = "Snapshot verified. The original folder stays in place."; break;
@@ -486,7 +719,8 @@ internal sealed class SnapshotWindow : Form
         {
             running = false;
             progress.Visible = false;
-            pages.Enabled = true;
+            workspace.Enabled = true;
+            header.Enabled = true;
             if (pendingUpdate != null)
             {
                 Version latest = pendingUpdate;
